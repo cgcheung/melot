@@ -1,35 +1,29 @@
 # Melot
 
-[English](./README.md) | [简体中文](./README.zh-CN.md)
+[English](./README.en.md) | [简体中文](./README.md)
 
-Melot is a local, private desktop app that fills in your Xiaohongshu and Douyin creator pages for
-you — then hands the keyboard back so **you** press Publish.
+Melot 是一款本地私有化运行的桌面工具：它替你把内容填进小红书 / 抖音创作者发布页，然后把控制权交还给你，由**你自己**点击发布。
 
-![Melot workbench](./docs/screenshots/workbench.webp)
+![Melot 工作台](./docs/screenshots/workbench.webp)
 
-## Features
+## 功能
 
-- **Multi-platform dispatch** — Xiaohongshu and Douyin, image-text and video.
-- **Account-group isolation** — separate local browser profile per group, login state persisted
-  per group, no cross-contamination.
-- **Draft management** — local SQLite drafts, media ordering, cover selection, per-platform
-  overrides for title, body, hashtags and cover.
-- **Visible browser pre-flight** — the automation runs in a real Chrome window you can watch and
-  take over.
-- **Scheduled-publish preparation** — fills content and sets the schedule controls, then stops on
-  the confirmation page for you to submit.
-- **Strict publish guard** — selector allow-listing and forbidden-action checks at every click.
+- **多平台分发**：小红书、抖音，支持图文与视频。
+- **账号组隔离**：每组独立浏览器 Profile，登录态按组持久保留。
+- **草稿管理**：本地 SQLite 草稿、素材排序、封面选择，以及按平台覆盖标题/正文/话题/封面。
+- **可见浏览器预校对**：自动化跑在真实 Chrome 可见窗口中，可随时接管。
+- **定时发布准备**：填充内容并设置定时控件，停留在确认页由你提交。
+- **严格发布守卫**：每次点击前做选择器白名单与禁止动作校验。
 
-## Install
+## 安装
 
-### Download
+### 下载安装包
 
-Prebuilt macOS builds will be published on the GitHub Releases page (placeholder — release
-artifacts are not published yet).
+预构建的 macOS 安装包将发布在 GitHub Releases（占位——当前尚未发布构建产物）。
 
-### Build from source
+### 从源码构建
 
-Requirements: macOS, Node >= 22, pnpm 10.x, Rust stable, and Google Chrome installed.
+环境要求：macOS、Node >= 22、pnpm 10.x、Rust stable，以及本机已安装 Google Chrome。
 
 ```bash
 git clone https://github.com/cgcheung/melot.git
@@ -37,123 +31,96 @@ cd melot
 pnpm install
 rustup default stable
 
-pnpm --filter @melot/desktop build   # frontend build; needed by Rust build script
-pnpm build:app                       # Tauri bundle (macOS .app / .dmg)
+pnpm --filter @melot/desktop build   # 前端构建，Rust 构建脚本需要该产物
+pnpm build:app                       # Tauri 打包（macOS .app / .dmg）
 ```
 
-For development:
+开发：
 
 ```bash
-pnpm dev    # Vite dev server
-pnpm --filter @melot/desktop tauri dev   # full desktop shell
+pnpm dev    # Vite 开发服务器
+pnpm --filter @melot/desktop tauri dev   # 完整桌面壳联调
 ```
 
-## Usage
+## 使用
 
-1. Create an account group and enable the platforms you publish to.
-2. Open the login window for each platform and sign in manually (QR code or password). The session
-   is stored in that group's local profile.
-3. Create a draft: import images or a video, add title/body/hashtags and a cover, and adjust any
-   per-platform overrides.
-4. Click "Prepare to publish". Melot opens the creator page, uploads and fills the content, then
-   stops on the review screen. Check everything and press Publish yourself.
+1. 新建账号组，勾选要发布的平台。
+2. 为每个平台打开登录窗口并手动登录（扫码或密码），登录态保存在该组的本地 Profile 中。
+3. 新建草稿：导入图片或视频，填写标题/正文/话题与封面，需要时按平台微调覆盖字段。
+4. 点击「准备发布」。Melot 打开创作者页面，完成上传与文案填充后停在核对页，由你检查并手动点击发布。
 
-## Safety first
+## 安全红线（Safety first）
 
-Melot is built around one hard rule: **it never publishes for you.**
+Melot 只围绕一条硬规则设计：**绝不替你发布。**
 
-- **Never clicks Publish.** A code-level `FORBIDDEN_ACTION` guard rejects any selector that resolves
-  to a platform's Publish or scheduled-publish submit button, and the E2E suite asserts a Publish
-  click count of exactly `0`.
-- **Stops at the review screen.** Automation uploads media and fills copy, then stops on the final
-  confirmation page. You check the account, cover, hashtags and required disclosures, and publish
-  yourself.
-- **No CAPTCHA or anti-bot bypass.** When a CAPTCHA, slider or risk-control page appears, Melot
-  pauses with a `needs_captcha` status and waits for you to solve it in the visible browser window.
-- **Local profiles, strictly isolated.** Each account group gets its own Chrome profile directory on
-  your machine. Cookies and session storage never leave the device, and groups never share a session.
-- **Loopback only, token-gated.** The automation sidecar binds to `127.0.0.1` on an ephemeral port
-  and requires a one-time Bearer token injected by the desktop app, so other local pages cannot
-  drive it.
+- **绝不点击「发布」。** 代码级 `FORBIDDEN_ACTION` 守卫会拒绝任何指向平台「发布」或「定时发布」提交按钮的选择器；E2E 测试断言发布按钮点击次数严格为 `0`。
+- **停在最终核对页。** 自动化只负责上传素材、填充文案，然后停留在发布前确认页。账号、封面、话题与必要声明由你本人核对，并由你手动发布。
+- **不绕过验证码与风控。** 遇到验证码、滑块或风控页面时，Melot 暂停并返回 `needs_captcha` 状态，等待你在可见浏览器窗口中人工完成。
+- **Profile 严格隔离、仅存本机。** 每个账号组在本机拥有独立的 Chrome Profile 目录；Cookie 与会话数据不会离开本机，账号组之间互不串号。
+- **仅监听本机回环 + 一次性 Token。** 自动化 Sidecar 绑定 `127.0.0.1` 随机端口，并要求桌面端启动时注入的一次性 Bearer Token，本机其他网页无法调用。
 
-## Development
+## 开发
 
 ```bash
-pnpm typecheck      # strict TypeScript across all packages
+pnpm typecheck      # 全包严格 TypeScript 类型检查
 pnpm lint           # ESLint
-pnpm test           # Vitest unit tests + sidecar mock-creator E2E (includes publish-click assertions)
+pnpm test           # Vitest 单测 + Sidecar Mock 创作者页 E2E（含发布点击断言）
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 pnpm --filter @melot/sidecar build
 pnpm --filter @melot/desktop build
-pnpm dev            # Vite dev server
-pnpm build:app      # Tauri bundle
+pnpm dev            # Vite 开发服务器
+pnpm build:app      # Tauri 打包
 ```
 
-> Rust's `tauri::generate_context!` needs `apps/desktop/dist` to exist and the Tauri build looks for
-> `apps/desktop/src-tauri/resources/sidecar`. On a fresh clone, run
-> `pnpm --filter @melot/desktop build` and `pnpm --filter @melot/desktop prepare:sidecar` before any
-> cargo command.
+> Rust 侧 `tauri::generate_context!` 需要 `apps/desktop/dist` 存在，且 Tauri 构建会查找
+> `apps/desktop/src-tauri/resources/sidecar`。全新克隆请先执行
+> `pnpm --filter @melot/desktop build` 与 `pnpm --filter @melot/desktop prepare:sidecar`，再跑 cargo 命令。
 
-## Architecture
+## 架构
 
-Three workspace packages:
+三个 workspace 包：
 
-- `apps/desktop` — Tauri v2 shell (Rust: SQLite via `rusqlite`, IPC commands, sidecar supervision)
-  and the React 19 + Vite + Tailwind v4 UI.
-- `packages/sidecar` — Node.js Playwright service that drives Chrome through persistent contexts,
-  with one adapter per platform and the publish guard in `adapters/base.ts`.
-- `packages/shared` — Zod schemas, path-safety helpers, schedule/music helpers and the RPC types
-  shared by both sides.
+- `apps/desktop`：Tauri v2 桌面壳（Rust 侧 `rusqlite` SQLite、IPC 命令、Sidecar 进程监护）与 React 19 + Vite + Tailwind v4 前端。
+- `packages/sidecar`：Node.js Playwright 服务，通过持久化 BrowserContext 驱动 Chrome，每个平台一个适配器，发布守卫在 `adapters/base.ts`。
+- `packages/shared`：Zod Schema、路径安全工具、定时/配乐辅助函数，以及两侧共用的 RPC 类型。
 
-Desktop and sidecar talk over loopback HTTP on an ephemeral `127.0.0.1` port with a one-time Bearer
-token; the token is passed through the environment at sidecar launch.
+桌面端与 Sidecar 通过 `127.0.0.1` 随机端口上的回环 HTTP 通信，使用启动时通过环境变量注入的一次性 Bearer Token。
 
-## Tech stack
+## 技术栈
 
-Tauri v2 · Rust · rusqlite · React 19 · TypeScript (strict) · Vite · Tailwind CSS v4 · Zustand ·
-Playwright (`playwright-core`) · Zod · Vitest · pnpm workspaces
+Tauri v2 · Rust · rusqlite · React 19 · TypeScript（strict）· Vite · Tailwind CSS v4 · Zustand · Playwright（`playwright-core`）· Zod · Vitest · pnpm workspaces
 
-## FAQ & troubleshooting
+## 常见问题与排查
 
-**Why doesn't Melot just publish for me?**
-That is the core design choice, not a missing feature. Automating the final Publish click on third-party
-platforms risks account restrictions and removes your chance to review the account, cover, hashtags and
-required disclosures. Melot deliberately stops on the review screen so a human always makes the final call.
+**为什么 Melot 不直接替我发布？**
+这是核心设计取舍，而非缺失功能。在第三方平台上自动点击最终「发布」会带来账号受限风险，也剥夺了你核对账号、封面、话题与必要声明的机会。Melot 刻意停在核对页，确保最终一步始终由人来决定。
 
-**A CAPTCHA / slider / risk-control page appeared.**
-Melot pauses and reports `needs_captcha`. Solve it yourself in the visible Chrome window; the run resumes
-once the page is clear. Melot never attempts to bypass anti-bot checks.
+**出现验证码 / 滑块 / 风控页面怎么办？**
+Melot 会暂停并返回 `needs_captcha`。请在可见的 Chrome 窗口中自行完成验证，页面通过后流程继续。Melot 绝不尝试绕过反爬校验。
 
-**Where is my data stored?**
-Everything stays on your machine: drafts in a local SQLite database, and each account group's login state
-in its own isolated Chrome profile under the app data directory. Nothing is uploaded to any Melot server
-(there is none). Deleting an account group removes its profile directory.
+**我的数据存在哪里？**
+全部留在本机：草稿存于本地 SQLite 数据库，每个账号组的登录态存于应用数据目录下各自隔离的 Chrome Profile。不会上传到任何 Melot 服务器（根本没有服务器）。删除账号组会一并移除其 Profile 目录。
 
-**My login expired / the creator page asks me to sign in again.**
-Open the group's login window and sign in again; the refreshed session is saved to that group's profile.
+**登录态过期 / 创作者页要求重新登录？**
+打开该账号组的登录窗口重新登录即可，刷新后的会话会保存到该组 Profile。
 
-**`cargo` / `tauri` fails on a fresh clone.**
-Run `pnpm --filter @melot/desktop build` and `pnpm --filter @melot/desktop prepare:sidecar` first. The Rust
-build script needs `apps/desktop/dist`, and the bundle needs the staged `resources/sidecar` runtime.
+**全新克隆后 `cargo` / `tauri` 报错？**
+先执行 `pnpm --filter @melot/desktop build` 与 `pnpm --filter @melot/desktop prepare:sidecar`。Rust 构建脚本需要 `apps/desktop/dist`，打包需要装配好的 `resources/sidecar` 运行时。
 
-**The sidecar cannot launch Chrome.**
-Install Google Chrome (the automation drives your installed Chrome via `playwright-core`). Make sure no
-other process is holding the group's profile directory.
+**Sidecar 无法启动 Chrome？**
+请安装 Google Chrome（自动化通过 `playwright-core` 驱动你本机安装的 Chrome），并确认没有其他进程占用该组的 Profile 目录。
 
-## Roadmap
+## 路线图
 
-- Prebuilt macOS releases and signed / notarized bundles.
-- Real desktop screenshots and a short usage walkthrough.
-- More platforms and content types beyond Xiaohongshu / Douyin image-text and video.
-- Cross-platform desktop builds (Windows / Linux) on top of Tauri.
+- 预构建 macOS 安装包，以及签名 / 公证的 bundle。
+- 真实桌面端截图与简短使用演示。
+- 在小红书 / 抖音图文与视频之外，支持更多平台与内容类型。
+- 基于 Tauri 的跨平台桌面构建（Windows / Linux）。
 
-## License
+## 许可证
 
-[Apache-2.0](./LICENSE) © 2026 cgcheung.
+[Apache-2.0](./LICENSE) © 2026 cgcheung。
 
-## Disclaimer
+## 免责声明
 
-Melot is an independent project and is not affiliated with, endorsed by, or sponsored by Xiaohongshu
-or Douyin. You are responsible for complying with each platform's terms of service and with the laws
-that apply to you. Automation behaviour on third-party platforms can change without notice, and the
-authors accept no liability for account restrictions or other consequences of use.
+Melot 是独立项目，与小红书、抖音官方无任何关联、合作或背书关系。使用者须自行遵守各平台服务条款及所在地法律法规。第三方平台行为可能随时变化，作者不对账号受限或使用后果承担责任。
