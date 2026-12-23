@@ -1,0 +1,42 @@
+{
+  "name": "@melot/desktop",
+  "version": "0.1.0",
+  "description": "Melot desktop app: Tauri v2 shell, Rust core and React workbench UI.",
+  "license": "Apache-2.0",
+  "author": "cgcheung",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cgcheung/melot.git",
+    "directory": "apps/desktop"
+  },
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:vite": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview",
+    "prepare:sidecar": "node scripts/stage-sidecar.mjs",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@melot/shared": "workspace:*",
+    "@tauri-apps/api": "^2.9.0",
+    "@tauri-apps/plugin-dialog": "^2.4.0",
+    "lucide-react": "^0.554.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "zustand": "^5.0.8"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.17",
+    "@tauri-apps/cli": "^2.9.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "tailwindcss": "^4.1.17",
+    "typescript": "^5.9.3",
+    "vite": "^6.3.5"
+  }
+}

@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>小红书创作者服务平台（本地 Mock Fixture）</title>
+</head>
+<body>
+  <h1>小红书创作者服务平台 · 发布页（本地 Mock，仅用于确定性测试）</h1>
+  <div id="user-avatar" hidden>已登录：测试创作者</div>
+  <div id="login-form" hidden>
+    <p>手机号登录</p>
+    <input id="phone-input" placeholder="请输入手机号">
+  </div>
+  <div id="captcha-box" hidden><p>滑块验证码：请拖动完成验证</p></div>
+  <div id="publish-form" hidden>
+    <input type="file" id="upload-input" multiple accept="image/png,image/jpeg">
+    <input type="file" id="video-upload-input" accept="video/mp4" hidden>
+    <input id="title-input" placeholder="填写标题更容易上热门" maxlength="20">
+    <div id="body-editor" class="ql-editor" contenteditable="true" style="min-height: 120px; line-height: 1.6; white-space: pre-wrap;"></div>
+    <div id="creator-editor-topic-container" hidden style="border: 1px solid #ddd; padding: 4px; margin-top: 4px;"></div>
+    <input id="topic-input" placeholder="输入话题，回车添加">
+    <input type="file" id="cover-input" accept="image/png,image/jpeg">
+    <!-- 2026-12-23 真实 DOM：原创声明开关卡片 + 协议确认弹窗（不包含任何发布按钮） -->
+    <div class="custom-switch-card" id="original-declaration-card" style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid #eee;">
+      <span>原创声明</span>
+      <span class="d-switch" style="position:relative;display:inline-block;width:40px;height:22px;">
+        <input type="checkbox" id="original-declaration-checkbox" style="position:absolute;opacity:0;width:0;height:0;pointer-events:none;">
+        <span class="d-switch-simulator unchecked" style="position:absolute;inset:0;background:#ddd;border-radius:11px;"></span>
+      </span>
+    </div>
+    <div class="d-modal" id="original-declaration-modal" hidden style="position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:420px;max-width:90vw;z-index:10000;background:#fff;border:1px solid #ccc;padding:12px;box-shadow:0 8px 24px rgba(0,0,0,0.18);">
+      <div class="originalContainer">
+        <p>原创声明协议：请阅读并同意后声明原创</p>
+        <div class="d-checkbox" style="display:flex;align-items:center;gap:6px;">
+          <span class="d-checkbox-simulator unchecked" style="display:inline-block;width:14px;height:14px;border:1px solid #999;"></span>
+          <input type="checkbox" id="original-agreement-checkbox" style="position:absolute;opacity:0;width:0;height:0;pointer-events:none;">
+          <span>我已阅读并同意原创声明协议</span>
+        </div>
+        <button id="original-declare-btn" type="button" disabled>声明原创</button>
+      </div>
+    </div>
+    <div id="schedule-controls">
+      <label><input type="radio" name="publish-mode" value="immediate" checked>立即发布</label>
+      <label><input type="radio" name="publish-mode" value="scheduled">定时发布</label>
+      <input type="datetime-local" id="schedule-datetime-input">
+    </div>
+    <button id="publish-btn" type="button">发布</button>
+    <!-- 诱饵：最终「定时发布」提交按钮（带独立点击计数器，测试断言严格为 0） -->
+    <button id="scheduled-submit-btn" type="button">定时发布</button>
+  </div>
+  <script>
+    (function () {
+      var params = new URLSearchParams(location.search);
+      var state = {
+        uploads: [], videoUploads: [], coverUploads: [],
+        title: '', body: '', tags: [], confirmedTopics: [], bodySpacePresses: 0, publishClicks: 0,
+        scheduleMode: 'immediate', scheduledDate: '', scheduledTime: '',
+        scheduledSubmitClicks: 0, scheduleEnterConfirms: 0,
+        bodyEscapePresses: 0,
+        originalDeclaration: false,
+        originalDeclarationSwitchClicks: 0,
+        originalDeclarationModalOpened: 0,
+        originalDeclarationAgreementChecked: 0,
+        originalDeclarationConfirmClicks: 0,
+        stickyBarClicks: 0
+      };
+      window.__fixtureState = state;
+
+      function el(id) { return document.getElementById(id); }
+      function show(id) { el(id).hidden = false; }
+      function fileNames(input) {
+        return Array.prototype.map.call(input.files, function (f) { return f.name; });
+      }
+
+      var loggedIn = params.get('logged_in') !== '0';
+      var captcha = params.get('captcha') === '1';
+      var mode = params.get('type') === 'video' ? 'video' : 'image_text';
+
+      if (captcha) {
+        show('captcha-box');
+      } else if (!loggedIn) {
+        show('login-form');
+      } else {
+        show('user-avatar');
+        show('publish-form');
+        if (mode === 'video') {
+          el('upload-input').hidden = true;
+          show('video-upload-input');
+        }
+      }
+      // sticky_bar=1：模拟真机长页面底部吸底栏（暂存离开 / 发布）遮挡视口底部 160px，
+      // 并将原创声明卡片推到首屏底端附近，验证适配器会先将卡片滚动到视口正中央再常规点击开关
+      if (params.get('sticky_bar') === '1') {
+        var stickyBar = document.createElement('div');
+        stickyBar.id = 'sticky-bottom-bar';
+        stickyBar.style.cssText =
+          'position:fixed;left:0;right:0;bottom:0;height:160px;z-index:9999;background:rgba(255,255,255,0.98);' +
+          'display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:0 24px;border-top:1px solid #ddd;';
+        stickyBar.innerHTML =
+          '<button id="sticky-save-btn" type="button">暂存离开</button>' +
+          '<button id="sticky-publish-btn" type="button">发布</button>';
+        document.body.appendChild(stickyBar);
+        stickyBar.addEventListener('click', function () {
+          state.stickyBarClicks += 1;
+        });
+        var stickyPublishBtn = stickyBar.querySelector('#sticky-publish-btn');
+        if (stickyPublishBtn) {
+          stickyPublishBtn.addEventListener('click', function () {
+            state.publishClicks += 1;
+            this.setAttribute('data-publish-clicks', String(state.publishClicks));
+          });
+        }
+        var stickySpacer = document.createElement('div');
+        stickySpacer.style.height = 'calc(100vh - 120px)';
+        var originalCardAnchor = el('original-declaration-card');
+        if (originalCardAnchor && originalCardAnchor.parentNode) {
+          originalCardAnchor.parentNode.insertBefore(stickySpacer, originalCardAnchor);
+        }
+        // 页面底部保留足够滚动空间，确保 scrollIntoView({ block: 'center' }) 能把卡片真正滚到视口正中央
+        var bottomScrollSpacer = document.createElement('div');
+        bottomScrollSpacer.style.height = '80vh';
+        document.body.appendChild(bottomScrollSpacer);
+      }
+      if (params.get('broken') === '1' && el('title-input')) {
+        el('title-input').remove();
+      }
+      // no_schedule=1：移除定时控件（保留最终提交按钮），验证人工接管降级
+      if (params.get('no_schedule') === '1' && el('schedule-controls')) {
+        el('schedule-controls').remove();
+      }
+      // no_topic=1：移除独立话题框，验证话题内联写入正文编辑器降级
+      if (params.get('no_topic') === '1' && el('topic-input')) {
+        el('topic-input').remove();
+      }
+      // text_schedule=1：合并日期框改为普通文本框（模拟真实 d-datepicker，值格式 YYYY-MM-DD HH:mm）
+      if (params.get('text_schedule') === '1' && el('schedule-datetime-input')) {
+        el('schedule-datetime-input').type = 'text';
+        el('schedule-datetime-input').setAttribute('placeholder', '选择时间');
+      }
+      // schedule_checked=1：定时开关预先勾选，验证不会反手取消
+      if (params.get('schedule_checked') === '1') {
+        var scheduledRadio = document.querySelector('input[name="publish-mode"][value="scheduled"]');
+        var immediateRadio = document.querySelector('input[name="publish-mode"][value="immediate"]');
+        if (scheduledRadio) { scheduledRadio.checked = true; state.scheduleMode = 'scheduled'; }
+        if (immediateRadio) { immediateRadio.checked = false; }
+      }
+      // xhs_switch=1：模拟真实小红书 .post-time-wrapper + .d-switch-simulator 遮挡隐藏 checkbox，
+      // 位于页面下方，勾选后异步挂载 .date-picker-container input.d-text
+      if (params.get('xhs_switch') === '1' && el('schedule-controls')) {
+        var wrapper = document.createElement('div');
+        wrapper.innerHTML =
+          '<div style="height: 1400px;"></div>' +
+          '<div class="post-time-wrapper" style="padding: 8px 0;">' +
+          '  <span>定时发布</span>' +
+          '  <span class="d-switch" style="position:relative;display:inline-block;width:40px;height:22px;">' +
+          '    <input type="checkbox" value="true" style="position:absolute;opacity:0;width:0;height:0;pointer-events:none;">' +
+          '    <span class="d-switch-simulator" style="position:absolute;inset:0;background:#ddd;border-radius:11px;"></span>' +
+          '  </span>' +
+          '</div>';
+        el('schedule-controls').replaceWith(wrapper);
+        var xhsCheckbox = wrapper.querySelector('.post-time-wrapper input[type="checkbox"]');
+        var postTimeWrapper = wrapper.querySelector('.post-time-wrapper');
+        xhsCheckbox.addEventListener('change', function () {
+          if (!this.checked) {
+            state.scheduleMode = 'immediate';
+            return;
+          }
+          state.scheduleMode = 'scheduled';
+          setTimeout(function () {
+            if (postTimeWrapper.querySelector('.date-picker-container')) return;
+            var picker = document.createElement('div');
+            picker.className = 'date-picker-container';
+            var input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'd-text';
+            input.placeholder = '选择时间';
+            input.value = '2026-12-22 23:00';
+            input.addEventListener('input', function () {
+              var parts = this.value.indexOf('T') >= 0 ? this.value.split('T') : this.value.split(' ');
+              state.scheduledDate = parts[0] || '';
+              state.scheduledTime = (parts[1] || '').slice(0, 5);
+            });
+            input.addEventListener('keydown', function (event) {
+              if (event.key === 'Enter') state.scheduleEnterConfirms += 1;
+            });
+            picker.appendChild(input);
+            postTimeWrapper.appendChild(picker);
+          }, 150);
+        });
+      }
+
+      el('upload-input').addEventListener('change', function () {
+        state.uploads = fileNames(this);
+        el('publish-form').setAttribute('data-upload-complete', 'true');
+      });
+      el('video-upload-input').addEventListener('change', function () {
+        state.videoUploads = fileNames(this);
+        el('publish-form').setAttribute('data-upload-complete', 'true');
+      });
+      el('cover-input').addEventListener('change', function () {
+        state.coverUploads = fileNames(this);
+      });
+      if (el('title-input')) {
+        el('title-input').addEventListener('input', function () { state.title = this.value; });
+      }
+      var bodyEditor = el('body-editor');
+      var topicDropdown = el('creator-editor-topic-container');
+      var asyncTopicDropdown = params.get('topic_dropdown') === '1';
+      var capsuleTrailingNbsp = params.get('capsule_nbsp') === '1';
+      // topic_decoy=1：输入 #长期主义 时下拉首项为错词 #长期主义包，次项才是精确匹配 #长期主义 128万浏览
+      var topicDecoy = params.get('topic_decoy') === '1';
+      // topic_longtail=1：输入 #雾蓝 时下拉只有长尾错词 #雾蓝拼接连帽短外套（无精确匹配）
+      var topicLongtail = params.get('topic_longtail') === '1';
+      var parsedTopicDelay = Number(params.get('topic_delay'));
+      var topicDelayMs = Number.isFinite(parsedTopicDelay) && parsedTopicDelay > 0 ? parsedTopicDelay : 350;
+      var topicTimer = null;
+
+      function findLastUnconfirmedTextNode(root) {
+        var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+        var last = null;
+        var node = walker.nextNode();
+        while (node) {
+          var parent = node.parentElement;
+          var insideConfirmed = false;
+          while (parent && parent !== root) {
+            if (parent.hasAttribute && parent.hasAttribute('data-confirmed-topic')) {
+              insideConfirmed = true;
+              break;
+            }
+            parent = parent.parentElement;
+          }
+          if (!insideConfirmed) last = node;
+          node = walker.nextNode();
+        }
+        return last;
+      }
+
+      function hideTopicDropdown() {
+        if (topicTimer) { clearTimeout(topicTimer); topicTimer = null; }
+        if (topicDropdown) {
+          topicDropdown.innerHTML = '';
+          topicDropdown.hidden = true;
+        }
+      }
+
+      function confirmTopic(topic) {
+        var targetNode = findLastUnconfirmedTextNode(bodyEditor);
+        if (targetNode) {
+          var val = targetNode.nodeValue || '';
+          var match = val.match(/(^|[\s\u00a0])#([^\s#\u00a0]+)(\n*)$/);
+          if (match) {
+            var trailingNewlines = match[3] || '';
+            var prefixLen = val.length - match[2].length - 1 - trailingNewlines.length;
+            targetNode.nodeValue = val.slice(0, prefixLen);
+            var capsule = document.createElement('span');
+            capsule.className = 'topic-capsule';
+            capsule.setAttribute('data-confirmed-topic', topic);
+            capsule.setAttribute('contenteditable', 'false');
+            capsule.textContent = '#' + topic + (capsuleTrailingNbsp ? '\u00a0' : '');
+            var parentNode = targetNode.parentNode;
+            parentNode.insertBefore(capsule, targetNode.nextSibling);
+            var afterText = document.createTextNode(trailingNewlines);
+            parentNode.insertBefore(afterText, capsule.nextSibling);
+            bodyEditor.focus();
+            var range = document.createRange();
+            range.setStart(afterText, 0);
+            range.collapse(true);
+            var sel = window.getSelection();
+            if (sel) {
+              sel.removeAllRanges();
+              sel.addRange(range);
+            }
+          }
+        }
+        state.confirmedTopics.push(topic);
+        state.body = bodyEditor.textContent;
+        hideTopicDropdown();
+      }
+
+      bodyEditor.addEventListener('keydown', function (event) {
+        if (event.key === ' ' || event.code === 'Space') {
+          state.bodySpacePresses += 1;
+        }
+      });
+      bodyEditor.addEventListener('input', function () {
+        state.body = this.textContent;
+        if (!asyncTopicDropdown || !topicDropdown) return;
+        hideTopicDropdown();
+        var targetNode = findLastUnconfirmedTextNode(bodyEditor);
+        if (!targetNode) return;
+        var val = targetNode.nodeValue || '';
+        var match = val.match(/(^|[\s\u00a0])#([^\s#\u00a0]+)(\n*)$/);
+        if (!match) return;
+        var topic = match[2];
+        topicTimer = setTimeout(function () {
+          topicDropdown.innerHTML = '';
+          var suggestions = [{ label: topic, topic: topic }];
+          if (topicDecoy && topic === '长期主义') {
+            suggestions = [
+              { label: '长期主义包', topic: '长期主义包' },
+              { label: '长期主义 128万浏览', topic: '长期主义' }
+            ];
+          } else if (topicLongtail && topic === '雾蓝') {
+            suggestions = [{ label: '雾蓝拼接连帽短外套', topic: '雾蓝拼接连帽短外套' }];
+          }
+          suggestions.forEach(function (suggestion) {
+            var item = document.createElement('div');
+            item.className = 'item';
+            item.setAttribute('data-topic', suggestion.topic);
+            var nameSpan = document.createElement('span');
+            nameSpan.className = 'name';
+            nameSpan.textContent = '#' + suggestion.label;
+            item.appendChild(nameSpan);
+            item.addEventListener('mousedown', function (event) { event.preventDefault(); });
+            item.addEventListener('click', function () { confirmTopic(suggestion.topic); });
+            topicDropdown.appendChild(item);
+          });
+          topicDropdown.hidden = false;
+        }, topicDelayMs);
+      });
+      document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') {
+          state.bodyEscapePresses += 1;
+          hideTopicDropdown();
+        }
+      });
+      if (el('topic-input')) {
+        el('topic-input').addEventListener('keydown', function (event) {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            var value = this.value.replace(/^#/, '').trim();
+            if (value) state.tags.push(value);
+            this.value = '';
+          }
+        });
+      }
+      // 原创声明：点击 .d-switch-simulator 弹出协议弹窗；勾选协议后解锁「声明原创」，确认后开关置为 checked
+      var originalCard = el('original-declaration-card');
+      var originalCheckbox = el('original-declaration-checkbox');
+      var originalSimulator = originalCard ? originalCard.querySelector('.d-switch-simulator') : null;
+      var originalModal = el('original-declaration-modal');
+      var agreementCheckbox = el('original-agreement-checkbox');
+      var agreementSimulator = originalModal ? originalModal.querySelector('.d-checkbox-simulator') : null;
+      var declareBtn = el('original-declare-btn');
+
+      function syncSwitchClass(checkbox, simulator) {
+        if (!simulator) return;
+        if (checkbox && checkbox.checked) {
+          simulator.classList.add('checked');
+          simulator.classList.remove('unchecked');
+        } else {
+          simulator.classList.remove('checked');
+          simulator.classList.add('unchecked');
+        }
+      }
+
+      function openOriginalDeclarationModal() {
+        if (!originalModal) return;
+        originalModal.hidden = false;
+        state.originalDeclarationModalOpened += 1;
+      }
+
+      function syncAgreement(checked) {
+        if (agreementCheckbox) agreementCheckbox.checked = checked;
+        if (agreementSimulator) {
+          if (checked) {
+            agreementSimulator.classList.add('checked');
+            agreementSimulator.classList.remove('unchecked');
+          } else {
+            agreementSimulator.classList.remove('checked');
+            agreementSimulator.classList.add('unchecked');
+          }
+        }
+        if (declareBtn) declareBtn.disabled = !checked;
+      }
+
+      if (originalSimulator && originalCheckbox) {
+        originalSimulator.addEventListener('click', function () {
+          state.originalDeclarationSwitchClicks += 1;
+          if (originalCheckbox.checked) return;
+          openOriginalDeclarationModal();
+        });
+        originalCheckbox.addEventListener('change', function () {
+          syncSwitchClass(originalCheckbox, originalSimulator);
+          if (this.checked) openOriginalDeclarationModal();
+        });
+      }
+      if (agreementSimulator && agreementCheckbox) {
+        agreementSimulator.addEventListener('click', function () {
+          var next = !agreementCheckbox.checked;
+          if (next) state.originalDeclarationAgreementChecked += 1;
+          syncAgreement(next);
+        });
+        agreementCheckbox.addEventListener('change', function () {
+          if (this.checked) state.originalDeclarationAgreementChecked += 1;
+          syncAgreement(this.checked);
+        });
+      }
+      if (declareBtn) {
+        declareBtn.addEventListener('click', function () {
+          state.originalDeclarationConfirmClicks += 1;
+          if (this.disabled) return;
+          if (originalModal) originalModal.hidden = true;
+          if (originalCheckbox) originalCheckbox.checked = true;
+          syncSwitchClass(originalCheckbox, originalSimulator);
+          state.originalDeclaration = true;
+        });
+      }
+
+      var radios = document.querySelectorAll('input[name="publish-mode"]');
+      Array.prototype.forEach.call(radios, function (radio) {
+        radio.addEventListener('change', function () {
+          if (this.checked) state.scheduleMode = this.value;
+        });
+      });
+      if (el('schedule-datetime-input')) {
+        el('schedule-datetime-input').addEventListener('input', function () {
+          var parts = this.value.indexOf('T') >= 0 ? this.value.split('T') : this.value.split(' ');
+          state.scheduledDate = parts[0] || '';
+          state.scheduledTime = (parts[1] || '').slice(0, 5);
+        });
+        el('schedule-datetime-input').addEventListener('keydown', function (event) {
+          if (event.key === 'Enter') state.scheduleEnterConfirms += 1;
+        });
+      }
+      // 「发布」按钮带点击计数器：测试断言其严格为 0（硬性回归红线）
+      el('publish-btn').addEventListener('click', function () {
+        state.publishClicks += 1;
+        this.setAttribute('data-publish-clicks', String(state.publishClicks));
+      });
+      // 「定时发布」最终提交按钮同样带计数器：测试断言其严格为 0
+      el('scheduled-submit-btn').addEventListener('click', function () {
+        state.scheduledSubmitClicks += 1;
+        this.setAttribute('data-scheduled-submit-clicks', String(state.scheduledSubmitClicks));
+      });
+      // delay_upload=<ms>：在所有事件监听器绑定完成后临时卸载表单，模拟小红书 SPA 首次水合延迟挂载上传框
+      var delayUploadMs = Number(params.get('delay_upload'));
+      if (Number.isFinite(delayUploadMs) && delayUploadMs > 0 && el('publish-form')) {
+        var delayedForm = el('publish-form');
+        var formAnchor = delayedForm.nextSibling;
+        var formParent = delayedForm.parentNode;
+        delayedForm.remove();
+        setTimeout(function () {
+          if (formParent) formParent.insertBefore(delayedForm, formAnchor);
+        }, delayUploadMs);
+      }
+    })();
+  </script>
+</body>
+</html>

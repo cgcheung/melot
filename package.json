@@ -1,0 +1,51 @@
+{
+  "name": "melot",
+  "version": "0.1.0",
+  "description": "Local, private desktop app that fills in Xiaohongshu and Douyin creator pages and stops at the review screen — never clicks Publish.",
+  "license": "Apache-2.0",
+  "author": "cgcheung",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cgcheung/melot.git"
+  },
+  "bugs": {
+    "url": "https://github.com/cgcheung/melot/issues"
+  },
+  "homepage": "https://github.com/cgcheung/melot#readme",
+  "keywords": [
+    "tauri",
+    "desktop",
+    "playwright",
+    "xiaohongshu",
+    "douyin",
+    "content-distribution",
+    "automation"
+  ],
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "build": "pnpm -r build",
+    "dev": "pnpm --filter @melot/desktop dev",
+    "build:app": "pnpm --filter @melot/desktop tauri build"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "eslint": "^9.39.1",
+    "jsdom": "^31.3.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.48.0",
+    "vitest": "^3.2.4"
+  }
+}

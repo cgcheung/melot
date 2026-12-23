@@ -1,0 +1,38 @@
+{
+  "name": "@melot/sidecar",
+  "version": "0.1.0",
+  "description": "Melot Playwright sidecar: loopback HTTP service with platform adapters and the publish guard.",
+  "license": "Apache-2.0",
+  "author": "cgcheung",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cgcheung/melot.git",
+    "directory": "packages/sidecar"
+  },
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsup",
+    "test": "vitest run",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@melot/shared": "workspace:*",
+    "playwright-core": "^1.55.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "tsup": "^8.5.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

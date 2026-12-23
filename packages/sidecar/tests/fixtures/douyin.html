@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>抖音创作者中心（本地 Mock Fixture）</title>
+  <style>
+    /* 模拟 2026-12-23 真实抖音配乐抽屉：歌曲卡片右侧「使用」按钮仅在 hover 卡片时显现 */
+    .music-selector-container-live { border: 1px solid #ccc; padding: 12px; margin-top: 8px; }
+    .card-container-live { display: flex; justify-content: space-between; align-items: center; padding: 8px; border-bottom: 1px solid #eee; }
+    .card-container-right-live { display: none; }
+    .card-container-live:hover .card-container-right-live { display: inline-flex; }
+    .semi-button-content { cursor: pointer; padding: 2px 8px; background: #fe2c55; color: #fff; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <h1>抖音创作者中心 · 发布页（本地 Mock，仅用于确定性测试）</h1>
+  <div id="user-avatar" class="avatar" hidden>已登录：测试创作者</div>
+  <div id="login-panel" hidden>
+    <p>扫码登录</p>
+  </div>
+  <div class="captcha-verify" hidden><p>风控校验：请完成滑块验证</p></div>
+  <div id="publish-form" hidden>
+    <input type="file" id="upload-input" multiple accept="image/png,image/jpeg">
+    <input type="file" id="video-upload-input" accept="video/mp4" hidden>
+    <input id="title-input" placeholder="填写作品标题，为作品获得更多流量" maxlength="30">
+    <div id="body-editor" class="zone-container" contenteditable="true" style="min-height: 120px; line-height: 1.6; white-space: pre-wrap;"></div>
+    <div id="douyin-topic-dropdown" class="hashtag-dropdown" hidden style="border: 1px solid #ddd; padding: 4px; margin-top: 4px;"></div>
+    <input id="topic-input" placeholder="添加话题，回车确认">
+    <input type="file" id="cover-input" accept="image/png,image/jpeg">
+    <!-- 2026-12-23 实测抖音图文网页端仅有「自主声明」，验证原创声明适配器绝不误点 -->
+    <div class="self-declaration-section" style="padding:8px 0;border-top:1px solid #eee;">
+      <span>自主声明</span>
+      <button id="self-declare-btn" type="button">自主声明</button>
+    </div>
+    <div id="music-section">
+      <button id="music-open-btn" type="button">选择音乐</button>
+      <span id="selected-music-name">未选择音乐</span>
+    </div>
+    <div id="music-modal" role="dialog" hidden style="border: 1px solid #ccc; padding: 8px; margin-top: 8px;">
+      <input id="music-search-input" placeholder="搜索音乐">
+      <div id="music-results"></div>
+    </div>
+    <div id="schedule-controls">
+      <label><input type="radio" name="publish-mode" value="immediate" checked>立即发布</label>
+      <label><input type="radio" name="publish-mode" value="scheduled">定时发布</label>
+      <!-- 抖音 Mock 使用拆分日期 / 时间双框，验证降级填充路径 -->
+      <input type="date" id="schedule-date-input">
+      <input type="time" id="schedule-time-input">
+    </div>
+    <button id="publish-btn" type="button">发布</button>
+    <!-- 诱饵：最终「定时发布」提交按钮（带独立点击计数器，测试断言严格为 0） -->
+    <button id="scheduled-submit-btn" type="button">定时发布</button>
+  </div>
+  <script>
+    (function () {
+      var params = new URLSearchParams(location.search);
+      var state = {
+        uploads: [], videoUploads: [], coverUploads: [],
+        title: '', body: '', tags: [], confirmedTopics: [], bodySpacePresses: 0, publishClicks: 0,
+        scheduleMode: 'immediate', scheduledDate: '', scheduledTime: '',
+        scheduledSubmitClicks: 0, scheduleEnterConfirms: 0,
+        musicSearchQueries: [], selectedMusic: '', musicModalOpen: false,
+        staticTitleClicks: 0, hoveredMusicItems: [],
+        selfDeclarationClicks: 0
+      };
+      window.__fixtureState = state;
+
+      function el(id) { return document.getElementById(id); }
+      function show(id) { el(id).hidden = false; }
+      function showCaptcha() { document.querySelector('.captcha-verify').hidden = false; }
+      function fileNames(input) {
+        return Array.prototype.map.call(input.files, function (f) { return f.name; });
+      }
+
+      var loggedIn = params.get('logged_in') !== '0';
+      var captcha = params.get('captcha') === '1';
+      var mode = params.get('type') === 'video' ? 'video' : 'image_text';
+
+      if (captcha) {
+        showCaptcha();
+      } else if (!loggedIn) {
+        show('login-panel');
+      } else {
+        show('user-avatar');
+        show('publish-form');
+        if (mode === 'video') {
+          el('upload-input').hidden = true;
+          show('video-upload-input');
+          if (el('music-section')) el('music-section').hidden = true;
+        }
+      }
+      // no_music=1：移除配乐入口，验证线上改版降级跳过而不阻断定时发布
+      if (params.get('no_music') === '1') {
+        if (el('music-section')) el('music-section').remove();
+        if (el('music-modal')) el('music-modal').remove();
+      }
+      // music_live_dom=1：替换为 2026-12-23 真实抖音配乐 DOM（左侧静态标题 + 右侧 container-right 入口 +
+      // music-selector-container 抽屉 + 默认推荐列表 + 异步搜索刷新 + hover 显现的 span.semi-button-content「使用」）
+      var musicLiveDom = params.get('music_live_dom') === '1';
+      var musicNoEsc = params.get('music_no_esc') === '1';
+      var liveDrawer = null;
+      if (musicLiveDom && el('music-section') && el('music-modal')) {
+        var stayOpenLive = params.get('music_stay_open') === '1';
+        var liveSection = document.createElement('div');
+        liveSection.className = 'music-field-wrapper';
+        liveSection.innerHTML =
+          '<div class="container-left-abc"><span class="title-content-xyz">选择音乐</span></div>' +
+          '<div class="container-right-abc"><span class="action-xyz">选择音乐</span></div>' +
+          '<span id="selected-music-name">未选择音乐</span>';
+        el('music-section').replaceWith(liveSection);
+
+        liveDrawer = document.createElement('div');
+        liveDrawer.className = 'music-selector-container-live';
+        liveDrawer.hidden = true;
+        liveDrawer.innerHTML =
+          '<div class="drawer-header">' +
+          '  <input class="semi-input semi-input-default" placeholder="搜索音乐">' +
+          '  <span class="drawer-close-icon" role="button">×</span>' +
+          '</div>' +
+          '<div class="live-music-list"></div>';
+        el('music-modal').replaceWith(liveDrawer);
+
+        var staticTitle = liveSection.querySelector('.title-content-xyz');
+        var rightAction = liveSection.querySelector('.container-right-abc .action-xyz');
+        var liveSelectedName = liveSection.querySelector('#selected-music-name');
+        var liveSearchInput = liveDrawer.querySelector('input[placeholder="搜索音乐"]');
+        var liveCloseIcon = liveDrawer.querySelector('.drawer-close-icon');
+        var liveList = liveDrawer.querySelector('.live-music-list');
+
+        function renderLiveCards(names) {
+          liveList.innerHTML = '';
+          names.forEach(function (name) {
+            var card = document.createElement('div');
+            card.className = 'card-container-live';
+            var left = document.createElement('div');
+            left.className = 'card-container-left-live';
+            left.textContent = name;
+            var right = document.createElement('div');
+            right.className = 'card-container-right-live';
+            var useSpan = document.createElement('span');
+            useSpan.className = 'semi-button-content';
+            useSpan.textContent = '使用';
+            card.addEventListener('mouseenter', function () {
+              state.hoveredMusicItems.push(name);
+            });
+            useSpan.addEventListener('click', function () {
+              state.selectedMusic = name;
+              if (liveSelectedName) liveSelectedName.textContent = name;
+              if (!stayOpenLive) {
+                liveDrawer.hidden = true;
+                state.musicModalOpen = false;
+              }
+            });
+            right.appendChild(useSpan);
+            card.appendChild(left);
+            card.appendChild(right);
+            liveList.appendChild(card);
+          });
+        }
+
+        staticTitle.addEventListener('click', function () {
+          state.staticTitleClicks += 1;
+        });
+        rightAction.addEventListener('click', function () {
+          liveDrawer.hidden = false;
+          state.musicModalOpen = true;
+          // 抽屉打开时先展示默认推荐列表（模拟真实抖音，避免搜索后误读旧列表）
+          renderLiveCards(['默认推荐热歌 DJ 蹦迪', '默认搞笑人声合集']);
+        });
+        liveCloseIcon.addEventListener('click', function () {
+          liveDrawer.hidden = true;
+          state.musicModalOpen = false;
+        });
+        liveSearchInput.addEventListener('keydown', function (event) {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          var q = this.value.trim();
+          state.musicSearchQueries.push(q);
+          // 异步 350ms 后才替换为搜索结果，验证搜索等待避免读到默认推荐列表
+          setTimeout(function () {
+            renderLiveCards([
+              '爆火 DJ 蹦迪神曲 Remix',
+              '极简钢琴纯音乐 · 慢造氛围',
+              '搞笑鬼畜人声'
+            ]);
+          }, 350);
+        });
+      }
+      if (params.get('broken') === '1' && el('title-input')) {
+        el('title-input').remove();
+      }
+      // no_schedule=1：移除定时控件（保留最终提交按钮），验证人工接管降级
+      if (params.get('no_schedule') === '1' && el('schedule-controls')) {
+        el('schedule-controls').remove();
+      }
+      // no_topic=1：移除独立话题框，验证话题内联写入正文编辑器降级
+      if (params.get('no_topic') === '1' && el('topic-input')) {
+        el('topic-input').remove();
+      }
+      // schedule_checked=1：定时开关预先勾选，验证不会反手取消
+      if (params.get('schedule_checked') === '1') {
+        var scheduledRadio = document.querySelector('input[name="publish-mode"][value="scheduled"]');
+        var immediateRadio = document.querySelector('input[name="publish-mode"][value="immediate"]');
+        if (scheduledRadio) { scheduledRadio.checked = true; state.scheduleMode = 'scheduled'; }
+        if (immediateRadio) { immediateRadio.checked = false; }
+      }
+
+      el('upload-input').addEventListener('change', function () {
+        state.uploads = fileNames(this);
+        el('publish-form').setAttribute('data-upload-complete', 'true');
+      });
+      el('video-upload-input').addEventListener('change', function () {
+        state.videoUploads = fileNames(this);
+        el('publish-form').setAttribute('data-upload-complete', 'true');
+      });
+      el('cover-input').addEventListener('change', function () {
+        state.coverUploads = fileNames(this);
+      });
+      if (el('title-input')) {
+        el('title-input').addEventListener('input', function () { state.title = this.value; });
+      }
+      var bodyEditor = el('body-editor');
+      var topicDropdown = el('douyin-topic-dropdown');
+      var asyncTopicDropdown = params.get('topic_dropdown') === '1';
+      var capsuleTrailingNbsp = params.get('capsule_nbsp') === '1';
+      var parsedTopicDelay = Number(params.get('topic_delay'));
+      var topicDelayMs = Number.isFinite(parsedTopicDelay) && parsedTopicDelay > 0 ? parsedTopicDelay : 350;
+      var topicTimer = null;
+
+      function findLastUnconfirmedTextNode(root) {
+        var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+        var last = null;
+        var node = walker.nextNode();
+        while (node) {
+          var parent = node.parentElement;
+          var insideConfirmed = false;
+          while (parent && parent !== root) {
+            if (parent.hasAttribute && parent.hasAttribute('data-confirmed-topic')) {
+              insideConfirmed = true;
+              break;
+            }
+            parent = parent.parentElement;
+          }
+          if (!insideConfirmed) last = node;
+          node = walker.nextNode();
+        }
+        return last;
+      }
+
+      function hideTopicDropdown() {
+        if (topicTimer) { clearTimeout(topicTimer); topicTimer = null; }
+        if (topicDropdown) {
+          topicDropdown.innerHTML = '';
+          topicDropdown.hidden = true;
+        }
+      }
+
+      function confirmTopic(topic) {
+        var targetNode = findLastUnconfirmedTextNode(bodyEditor);
+        if (targetNode) {
+          var val = targetNode.nodeValue || '';
+          var match = val.match(/(^|[\s\u00a0])#([^\s#\u00a0]+)(\n*)$/);
+          if (match) {
+            var trailingNewlines = match[3] || '';
+            var prefixLen = val.length - match[2].length - 1 - trailingNewlines.length;
+            targetNode.nodeValue = val.slice(0, prefixLen);
+            var capsule = document.createElement('span');
+            capsule.className = 'topic-capsule';
+            capsule.setAttribute('data-confirmed-topic', topic);
+            capsule.setAttribute('contenteditable', 'false');
+            capsule.textContent = '#' + topic + (capsuleTrailingNbsp ? '\u00a0' : '');
+            var parentNode = targetNode.parentNode;
+            parentNode.insertBefore(capsule, targetNode.nextSibling);
+            var afterText = document.createTextNode(trailingNewlines);
+            parentNode.insertBefore(afterText, capsule.nextSibling);
+            bodyEditor.focus();
+            var range = document.createRange();
+            range.setStart(afterText, 0);
+            range.collapse(true);
+            var sel = window.getSelection();
+            if (sel) {
+              sel.removeAllRanges();
+              sel.addRange(range);
+            }
+          }
+        }
+        state.confirmedTopics.push(topic);
+        state.body = bodyEditor.textContent;
+        hideTopicDropdown();
+      }
+
+      bodyEditor.addEventListener('keydown', function (event) {
+        if (event.key === ' ' || event.code === 'Space') {
+          state.bodySpacePresses += 1;
+        }
+      });
+      bodyEditor.addEventListener('input', function () {
+        state.body = this.textContent;
+        if (!asyncTopicDropdown || !topicDropdown) return;
+        hideTopicDropdown();
+        var targetNode = findLastUnconfirmedTextNode(bodyEditor);
+        if (!targetNode) return;
+        var val = targetNode.nodeValue || '';
+        var match = val.match(/(^|[\s\u00a0])#([^\s#\u00a0]+)(\n*)$/);
+        if (!match) return;
+        var topic = match[2];
+        topicTimer = setTimeout(function () {
+          topicDropdown.innerHTML = '';
+          var item = document.createElement('div');
+          item.className = 'mention-list-item';
+          item.setAttribute('data-topic', topic);
+          item.textContent = '#' + topic;
+          item.addEventListener('mousedown', function (event) { event.preventDefault(); });
+          item.addEventListener('click', function () { confirmTopic(topic); });
+          topicDropdown.appendChild(item);
+          topicDropdown.hidden = false;
+        }, topicDelayMs);
+      });
+      document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') {
+          hideTopicDropdown();
+          if (el('music-modal') && !el('music-modal').hidden) {
+            el('music-modal').hidden = true;
+            state.musicModalOpen = false;
+          }
+          if (liveDrawer && !liveDrawer.hidden && !musicNoEsc) {
+            liveDrawer.hidden = true;
+            state.musicModalOpen = false;
+          }
+        }
+      });
+      var musicOpenBtn = el('music-open-btn');
+      var musicModal = el('music-modal');
+      var musicSearchInput = el('music-search-input');
+      var musicResults = el('music-results');
+      var selectedMusicName = el('selected-music-name');
+      var stayOpenAfterUse = params.get('music_stay_open') === '1';
+
+      if (musicOpenBtn && musicModal) {
+        musicOpenBtn.addEventListener('click', function () {
+          musicModal.hidden = false;
+          state.musicModalOpen = true;
+        });
+      }
+      if (musicSearchInput && musicResults) {
+        musicSearchInput.addEventListener('keydown', function (event) {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          var q = this.value.trim();
+          state.musicSearchQueries.push(q);
+          musicResults.innerHTML = '';
+          var candidates = [
+            '爆火 DJ 蹦迪神曲 Remix',
+            '极简钢琴纯音乐 · 慢造氛围',
+            '搞笑鬼畜人声'
+          ];
+          candidates.forEach(function (name) {
+            var item = document.createElement('div');
+            item.className = 'music-result-item';
+            var label = document.createElement('span');
+            label.textContent = name;
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.setAttribute('data-action', 'use-music');
+            btn.textContent = '使用';
+            btn.addEventListener('click', function () {
+              state.selectedMusic = name;
+              if (selectedMusicName) selectedMusicName.textContent = name;
+              if (!stayOpenAfterUse && musicModal) {
+                musicModal.hidden = true;
+                state.musicModalOpen = false;
+              }
+            });
+            item.appendChild(label);
+            item.appendChild(btn);
+            musicResults.appendChild(item);
+          });
+        });
+      }
+      if (el('topic-input')) {
+        el('topic-input').addEventListener('keydown', function (event) {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            var value = this.value.replace(/^#/, '').trim();
+            if (value) state.tags.push(value);
+            this.value = '';
+          }
+        });
+      }
+      var radios = document.querySelectorAll('input[name="publish-mode"]');
+      Array.prototype.forEach.call(radios, function (radio) {
+        radio.addEventListener('change', function () {
+          if (this.checked) state.scheduleMode = this.value;
+        });
+      });
+      if (el('schedule-date-input')) {
+        el('schedule-date-input').addEventListener('input', function () { state.scheduledDate = this.value; });
+      }
+      if (el('schedule-time-input')) {
+        el('schedule-time-input').addEventListener('input', function () { state.scheduledTime = this.value.slice(0, 5); });
+      }
+      if (el('self-declare-btn')) {
+        el('self-declare-btn').addEventListener('click', function () {
+          state.selfDeclarationClicks += 1;
+        });
+      }
+      // 「发布」按钮带点击计数器：测试断言其严格为 0（硬性回归红线）
+      el('publish-btn').addEventListener('click', function () {
+        state.publishClicks += 1;
+        this.setAttribute('data-publish-clicks', String(state.publishClicks));
+      });
+      // 「定时发布」最终提交按钮同样带计数器：测试断言其严格为 0
+      el('scheduled-submit-btn').addEventListener('click', function () {
+        state.scheduledSubmitClicks += 1;
+        this.setAttribute('data-scheduled-submit-clicks', String(state.scheduledSubmitClicks));
+      });
+    })();
+  </script>
+</body>
+</html>
