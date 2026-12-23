@@ -19,7 +19,7 @@ Melot 是一款本地私有化运行的桌面工具：它替你把内容填进�
 
 ### 下载安装包
 
-预构建的 macOS 安装包将发布在 GitHub Releases（占位——当前尚未发布构建产物）。
+预构建的 macOS 安装包（Apple Silicon / arm64）见 [GitHub Releases](https://github.com/cgcheung/melot/releases/latest)。下载 `Melot_0.1.0_aarch64.dmg`，需本机装有 Google Chrome；应用未签名，首次打开若被 Gatekeeper 拦截，右键 → 打开。
 
 ### 从源码构建
 

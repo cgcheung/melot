@@ -24,8 +24,9 @@ you — then hands the keyboard back so **you** press Publish.
 
 ### Download
 
-Prebuilt macOS builds will be published on the GitHub Releases page (placeholder — release
-artifacts are not published yet).
+Prebuilt macOS builds (Apple Silicon / arm64) are on the [GitHub Releases](https://github.com/cgcheung/melot/releases/latest)
+page. Download `Melot_0.1.0_aarch64.dmg`; Google Chrome must be installed locally. The app is
+unsigned — if Gatekeeper blocks it on first launch, right-click → Open.
 
 ### Build from source
 
