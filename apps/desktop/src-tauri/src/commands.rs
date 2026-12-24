@@ -181,6 +181,15 @@ pub struct PrepareResponse {
     pub publish_clicked: Option<bool>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenCreatorResponse {
+    #[allow(dead_code)]
+    pub url: String,
+    #[allow(dead_code)]
+    pub message: String,
+}
+
 #[tauri::command]
 pub async fn open_platform_login(
     state: State<'_, AppState>,
@@ -276,6 +285,67 @@ pub async fn prepare_dispatch(
         }
         Err(error) => db
             .update_dispatch_run(&run.id, "failed", &format!("Sidecar 调用失败：{error}"))
+            .map_err(|e| e.to_string()),
+    }
+}
+
+/// 手动发布安全模式：仅打开创作者发布页（不自动上传/填充/点击），
+/// 并记录一条 `manual_ready` 分发记录。文案剪贴板写入与素材目录揭示由前端完成后调用。
+#[tauri::command]
+pub async fn start_manual_dispatch(
+    state: State<'_, AppState>,
+    draft_id: String,
+    platform: String,
+) -> Result<DispatchRun, String> {
+    if !db::is_valid_platform(&platform) {
+        return Err(format!("非法平台：{platform}"));
+    }
+    let (group_id, content_type, media_files) = {
+        let db = lock_db(&state)?;
+        let draft = db.get_draft(&draft_id).map_err(|e| e.to_string())?;
+        let group = db
+            .get_account_group(&draft.group_id)
+            .map_err(|e| e.to_string())?;
+        if !group.enabled_platforms.iter().any(|p| p == &platform) {
+            return Err(format!("账号组「{}」未启用平台 {platform}", group.name));
+        }
+        if !db::is_valid_content_type(&draft.content_type) {
+            return Err(format!("非法内容类型：{}", draft.content_type));
+        }
+        (draft.group_id.clone(), draft.content_type.clone(), draft.media_files)
+    };
+
+    let body = serde_json::json!({
+        "groupId": group_id,
+        "platform": platform,
+        "contentType": content_type,
+    });
+    let result: Result<OpenCreatorResponse, String> = match sidecar_handle(&state) {
+        Ok(handle) => handle
+            .post_json("/accounts/open-creator", &body)
+            .await
+            .map_err(|e| e.to_string()),
+        Err(error) => Err(error),
+    };
+
+    let db = lock_db(&state)?;
+    match result {
+        Ok(_response) => {
+            let media_summary = media_files.join("、");
+            let message = format!(
+                "文案已复制、素材已就绪，请在打开的页面手动粘贴、上传素材并自行发布。素材文件：{media_summary}"
+            );
+            db.create_dispatch_run(&draft_id, &group_id, &platform, "manual_ready", &message)
+                .map_err(|e| e.to_string())
+        }
+        Err(error) => db
+            .create_dispatch_run(
+                &draft_id,
+                &group_id,
+                &platform,
+                "failed",
+                &format!("打开创作者页面失败：{error}"),
+            )
             .map_err(|e| e.to_string()),
     }
 }

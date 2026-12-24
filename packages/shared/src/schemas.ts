@@ -24,6 +24,7 @@ export const DispatchStatusSchema = z.enum([
   'needs_captcha',
   'filling',
   'ready_for_manual_publish',
+  'manual_ready',
   'failed',
 ]);
 export type DispatchStatus = z.infer<typeof DispatchStatusSchema>;
@@ -192,6 +193,22 @@ export type AccountCheckStatusRequest = z.infer<typeof AccountCheckStatusRequest
 
 export const AccountCheckStatusResponseSchema = AccountLoginResponseSchema;
 export type AccountCheckStatusResponse = z.infer<typeof AccountCheckStatusResponseSchema>;
+
+/** 仅打开平台创作者发布页（不自动上传/填充，供手动发布安全模式使用）。 */
+export const OpenCreatorRequestSchema = z.object({
+  groupId: GroupIdSchema,
+  platform: PlatformIdSchema,
+  contentType: ContentTypeSchema,
+});
+export type OpenCreatorRequest = z.infer<typeof OpenCreatorRequestSchema>;
+
+export const OpenCreatorResponseSchema = z.object({
+  groupId: GroupIdSchema,
+  platform: PlatformIdSchema,
+  url: z.string().min(1),
+  message: z.string(),
+});
+export type OpenCreatorResponse = z.infer<typeof OpenCreatorResponseSchema>;
 
 /** 释放某账号组全部平台的持久化浏览器上下文（删除账号组前调用）。 */
 export const AccountCloseRequestSchema = z.object({

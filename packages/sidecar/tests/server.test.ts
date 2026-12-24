@@ -48,9 +48,13 @@ interface PoolCall {
   platform: PlatformId;
 }
 
-function makeFakePool(calls: PoolCall[]): SidecarPool {
+function makeFakePool(calls: PoolCall[], gotoUrls?: string[]): SidecarPool {
   const fakePage = {
     bringToFront: async () => undefined,
+    goto: async (url: string) => {
+      gotoUrls?.push(url);
+      return null;
+    },
   } as unknown as Page;
   const fakeContext = {
     pages: () => [fakePage],
@@ -261,6 +265,52 @@ describe('Sidecar HTTP 鉴权与协议校验', () => {
       headers: { authorization: `Bearer ${TOKEN}` },
     });
     expect(res.status).toBe(404);
+  });
+});
+
+describe('POST /accounts/open-creator 手动发布安全模式：仅打开页面、绝不自动填充', () => {
+  it('只导航到对应内容类型的发布页，不调用 preparePublish 也不写任何内容', async () => {
+    const poolCalls: PoolCall[] = [];
+    const gotoUrls: string[] = [];
+    const prepareResults: PrepareResult[] = [];
+    const handle = await createSidecarServer({
+      authToken: TOKEN,
+      pool: makeFakePool(poolCalls, gotoUrls),
+      adapters: makeFakeAdapters(prepareResults),
+    });
+    try {
+      const res = await fetch(`${handle.url}/accounts/open-creator`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          groupId: 'group-a',
+          platform: 'xiaohongshu',
+          contentType: 'video',
+        }),
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        groupId: 'group-a',
+        platform: 'xiaohongshu',
+        url: 'https://example.test/xiaohongshu/publish',
+        message:
+          '已打开创作者发布页（未自动上传或填充任何内容）。请在页面中手动粘贴文案、上传素材并自行发布。',
+      });
+      expect(gotoUrls).toEqual(['https://example.test/xiaohongshu/publish']);
+      expect(prepareResults).toHaveLength(0);
+      expect(poolCalls).toEqual([{ groupId: 'group-a', platform: 'xiaohongshu' }]);
+
+      const invalid = await fetch(`${handle.url}/accounts/open-creator`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ groupId: 'group-a', platform: 'douyin' }),
+      });
+      expect(invalid.status).toBe(400);
+      expect(gotoUrls).toHaveLength(1);
+      expect(prepareResults).toHaveLength(0);
+    } finally {
+      await handle.close();
+    }
   });
 });
 

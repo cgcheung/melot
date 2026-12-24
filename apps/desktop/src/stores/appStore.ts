@@ -1,23 +1,57 @@
 import { create } from 'zustand';
-import type {
-  AccountGroup,
-  ContentType,
-  DispatchRun,
-  Draft,
-  LoginStatus,
-  MusicMode,
-  PlatformId,
-  PlatformOverride,
-  PlatformOverrides,
-  PublishMode,
-  SaveDraftInput,
+import {
+  resolvePlatformContent,
+  type AccountGroup,
+  type ContentType,
+  type DispatchRun,
+  type Draft,
+  type LoginStatus,
+  type MusicMode,
+  type PlatformId,
+  type PlatformOverride,
+  type PlatformOverrides,
+  type PublishMode,
+  type SaveDraftInput,
 } from '@melot/shared';
 import * as api from '../lib/tauri';
 import { isTauriRuntime } from '../lib/tauri';
+import { formatManualClipboardText } from '../lib/manualPublish';
 
 export type LoginBadge = LoginStatus | 'checking' | 'error';
 
 export type RightPanelTab = 'drafts' | 'runs';
+
+/** 发布模式：manual=手动发布安全模式（默认，不 CDP 填充）；auto_fill=现有自动填充（需风险确认）。 */
+export type DispatchMode = 'manual' | 'auto_fill';
+
+export const DISPATCH_MODE_STORAGE_KEY = 'melot.dispatchMode';
+
+function resolveLocalStorage(): Storage | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadDispatchMode(): DispatchMode {
+  try {
+    return resolveLocalStorage()?.getItem(DISPATCH_MODE_STORAGE_KEY) === 'auto_fill'
+      ? 'auto_fill'
+      : 'manual';
+  } catch {
+    return 'manual';
+  }
+}
+
+function persistDispatchMode(mode: DispatchMode): void {
+  try {
+    resolveLocalStorage()?.setItem(DISPATCH_MODE_STORAGE_KEY, mode);
+  } catch {
+    // 本地存储不可用时仅在当前会话生效
+  }
+}
 
 export interface LoginState {
   status: LoginBadge;
@@ -143,6 +177,8 @@ export interface AppStore {
   dirty: boolean;
   saving: boolean;
   dispatchTargets: PlatformId[];
+  dispatchMode: DispatchMode;
+  riskConfirmOpen: boolean;
   dispatching: boolean;
   lastRuns: DispatchRun[];
   recentRuns: DispatchRun[];
@@ -186,7 +222,10 @@ export interface AppStore {
   deleteDraft: (id: string) => Promise<void>;
   duplicateDraft: (id: string) => Promise<Draft | null>;
   toggleTarget: (platform: PlatformId) => void;
+  setDispatchMode: (mode: DispatchMode) => void;
   prepareAll: () => Promise<void>;
+  confirmAutoFillRisk: () => Promise<void>;
+  cancelAutoFillRisk: () => void;
   loadRecentRuns: () => Promise<void>;
   setRightPanelOpen: (open: boolean) => void;
   setRightPanelTab: (tab: RightPanelTab) => void;
@@ -203,6 +242,8 @@ export const initialData = {
   dirty: false,
   saving: false,
   dispatchTargets: [] as PlatformId[],
+  dispatchMode: loadDispatchMode(),
+  riskConfirmOpen: false,
   dispatching: false,
   lastRuns: [] as DispatchRun[],
   recentRuns: [] as DispatchRun[],
@@ -226,7 +267,21 @@ export const useAppStore = create<AppStore>()((set, get) => {
   const groupCheckRuns = new Map<string, Promise<void>>();
   /** 单平台 in-flight 句柄：手动点击检测可等待自动检测结束再重试。 */
   const platformCheckRuns = new Map<string, Promise<void>>();
-  /** 准备发布链路：自动保存草稿后按勾选平台依次填充，止步于发布前确认页。 */
+  const buildFailedRun = (draft: Draft, platform: PlatformId, cause: unknown): DispatchRun => {
+    const now = new Date().toISOString();
+    return {
+      id: `local-${platform}-${now}`,
+      draftId: draft.id,
+      groupId: draft.groupId,
+      platform,
+      status: 'failed',
+      message: cause instanceof Error ? cause.message : String(cause),
+      createdAt: now,
+      updatedAt: now,
+    };
+  };
+
+  /** 准备发布链路（自动填充模式）：自动保存草稿后按勾选平台依次 CDP 填充，止步于发布前确认页。 */
   const runPrepare = async (): Promise<void> => {
     const { editor, dispatchTargets } = get();
     if (!editor || dispatchTargets.length === 0 || get().dispatching) return;
@@ -242,18 +297,40 @@ export const useAppStore = create<AppStore>()((set, get) => {
         const run = await api.prepareDispatch(draft.id, platform);
         set({ lastRuns: [...get().lastRuns, run] });
       } catch (cause) {
-        const now = new Date().toISOString();
-        const failedRun: DispatchRun = {
-          id: `local-${platform}-${now}`,
-          draftId: draft.id,
-          groupId: draft.groupId,
-          platform,
-          status: 'failed',
-          message: String(cause),
-          createdAt: now,
-          updatedAt: now,
-        };
-        set({ lastRuns: [...get().lastRuns, failedRun] });
+        set({ lastRuns: [...get().lastRuns, buildFailedRun(draft, platform, cause)] });
+      }
+    }
+    await get().loadRecentRuns();
+    set({ dispatching: false });
+  };
+
+  /**
+   * 手动发布安全模式链路：
+   * 自动保存草稿 → 按勾选平台解析生效文案并写入系统剪贴板 → 揭示素材目录 →
+   * 仅打开创作者发布页并记录 manual_ready。全程不调用 CDP 填充接口。
+   */
+  const runManualPrepare = async (): Promise<void> => {
+    const { editor, dispatchTargets } = get();
+    if (!editor || dispatchTargets.length === 0 || get().dispatching) return;
+    set({ dispatching: true, lastRuns: [] });
+    const draft = await get().saveDraft();
+    if (!draft) {
+      set({ dispatching: false });
+      return;
+    }
+    for (const platform of dispatchTargets) {
+      try {
+        const content = resolvePlatformContent(draft, platform);
+        const clipboardText = formatManualClipboardText(content);
+        await api.copyTextToClipboard(clipboardText);
+        const firstMedia = draft.mediaFiles[0];
+        if (firstMedia) {
+          await api.revealAssetInDirectory(firstMedia).catch(() => {});
+        }
+        const run = await api.startManualDispatch(draft.id, platform);
+        set({ lastRuns: [...get().lastRuns, run] });
+      } catch (cause) {
+        set({ lastRuns: [...get().lastRuns, buildFailedRun(draft, platform, cause)] });
       }
     }
     await get().loadRecentRuns();
@@ -754,8 +831,31 @@ export const useAppStore = create<AppStore>()((set, get) => {
       });
     },
 
+    setDispatchMode(mode) {
+      if (get().dispatching) return;
+      set({ dispatchMode: mode, riskConfirmOpen: false });
+      persistDispatchMode(mode);
+    },
+
     async prepareAll() {
+      const { editor, dispatchTargets, dispatchMode } = get();
+      if (!editor || dispatchTargets.length === 0 || get().dispatching) return;
+      if (dispatchMode === 'manual') {
+        await runManualPrepare();
+        return;
+      }
+      // 自动填充有封号风险：必须先经用户明确确认，绝不直接发起 CDP 填充
+      set({ riskConfirmOpen: true });
+    },
+
+    async confirmAutoFillRisk() {
+      if (get().dispatchMode !== 'auto_fill' || !get().riskConfirmOpen) return;
+      set({ riskConfirmOpen: false });
       await runPrepare();
+    },
+
+    cancelAutoFillRisk() {
+      set({ riskConfirmOpen: false });
     },
 
     async loadRecentRuns() {

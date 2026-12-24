@@ -286,6 +286,7 @@ pub fn is_valid_dispatch_status(status: &str) -> bool {
             | "needs_captcha"
             | "filling"
             | "ready_for_manual_publish"
+            | "manual_ready"
             | "failed"
     )
 }
@@ -594,7 +595,7 @@ CREATE TABLE IF NOT EXISTS dispatch_runs (
     platform   TEXT NOT NULL CHECK (platform IN ('xiaohongshu', 'douyin')),
     status     TEXT NOT NULL CHECK (status IN (
         'pending', 'launching', 'needs_login', 'needs_captcha',
-        'filling', 'ready_for_manual_publish', 'failed'
+        'filling', 'ready_for_manual_publish', 'manual_ready', 'failed'
     )),
     message    TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
@@ -605,7 +606,7 @@ CREATE INDEX IF NOT EXISTS idx_drafts_group ON drafts(group_id);
 CREATE INDEX IF NOT EXISTS idx_runs_group ON dispatch_runs(group_id);
 CREATE INDEX IF NOT EXISTS idx_runs_draft ON dispatch_runs(draft_id);
 
-PRAGMA user_version = 4;
+PRAGMA user_version = 5;
 "#;
 
 pub struct Db {
@@ -647,6 +648,51 @@ fn migrate(conn: &Connection) -> Result<()> {
             "ALTER TABLE drafts ADD COLUMN original_declaration INTEGER NOT NULL DEFAULT 0;",
         )?;
     }
+    migrate_dispatch_statuses(conn)?;
+    Ok(())
+}
+
+/// 旧库 dispatch_runs 的 CHECK 约束不含 `manual_ready`：重建表并原样迁移既有记录。
+fn migrate_dispatch_statuses(conn: &Connection) -> Result<()> {
+    let table_sql: Option<String> = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'dispatch_runs'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(table_sql) = table_sql else {
+        return Ok(());
+    };
+    if table_sql.contains("manual_ready") {
+        return Ok(());
+    }
+    conn.execute_batch(
+        r#"
+        BEGIN IMMEDIATE;
+        ALTER TABLE dispatch_runs RENAME TO dispatch_runs_legacy;
+        CREATE TABLE dispatch_runs (
+            id         TEXT PRIMARY KEY,
+            draft_id   TEXT NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
+            group_id   TEXT NOT NULL REFERENCES account_groups(id) ON DELETE CASCADE,
+            platform   TEXT NOT NULL CHECK (platform IN ('xiaohongshu', 'douyin')),
+            status     TEXT NOT NULL CHECK (status IN (
+                'pending', 'launching', 'needs_login', 'needs_captcha',
+                'filling', 'ready_for_manual_publish', 'manual_ready', 'failed'
+            )),
+            message    TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        INSERT INTO dispatch_runs (id, draft_id, group_id, platform, status, message, created_at, updated_at)
+            SELECT id, draft_id, group_id, platform, status, message, created_at, updated_at
+            FROM dispatch_runs_legacy;
+        DROP TABLE dispatch_runs_legacy;
+        CREATE INDEX IF NOT EXISTS idx_runs_group ON dispatch_runs(group_id);
+        CREATE INDEX IF NOT EXISTS idx_runs_draft ON dispatch_runs(draft_id);
+        COMMIT;
+        "#,
+    )?;
     Ok(())
 }
 
@@ -1398,7 +1444,17 @@ mod tests {
         assert_eq!(updated.status, "ready_for_manual_publish");
         assert!(updated.updated_at >= run.updated_at);
 
-        assert_eq!(db.list_dispatch_runs(Some(&group.id)).unwrap().len(), 1);
+        let manual = db
+            .create_dispatch_run(
+                &draft.id,
+                &group.id,
+                "douyin",
+                "manual_ready",
+                "文案已复制、素材已就绪，请在打开的页面手动粘贴、上传素材并自行发布。",
+            )
+            .unwrap();
+        assert_eq!(manual.status, "manual_ready");
+        assert_eq!(db.list_dispatch_runs(Some(&group.id)).unwrap().len(), 2);
         assert!(db
             .create_dispatch_run(&draft.id, &group.id, "weibo", "pending", "")
             .is_err());
@@ -1531,6 +1587,11 @@ mod tests {
         assert_eq!(draft.original_declaration, false);
         let run = db.get_dispatch_run("r1").unwrap();
         assert_eq!(run.status, "ready_for_manual_publish");
+        // 旧库重建 dispatch_runs 后支持新增的 manual_ready 状态
+        let manual = db
+            .create_dispatch_run("d1", "g1", "douyin", "manual_ready", "待手动粘贴发布")
+            .unwrap();
+        assert_eq!(manual.status, "manual_ready");
         // 迁移后可正常写入定时与配乐草稿
         let mut input = draft_input("g1");
         input.id = Some("d1".into());

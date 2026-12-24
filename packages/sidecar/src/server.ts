@@ -19,6 +19,8 @@ import {
   DispatchPrepareRequestSchema,
   DispatchPrepareResponseSchema,
   HealthResponseSchema,
+  OpenCreatorRequestSchema,
+  OpenCreatorResponseSchema,
   PathSafetyError,
   type PlatformId,
 } from '@melot/shared';
@@ -207,6 +209,31 @@ export async function createSidecarServer(
       const { groupId } = parsed.data;
       const closed = options.pool.closeGroup ? await options.pool.closeGroup(groupId) : 0;
       sendJson(res, 200, AccountCloseResponseSchema.parse({ groupId, closed }));
+      return;
+    }
+
+    if (route === 'POST /accounts/open-creator' || route === 'POST /open-creator') {
+      const parsed = OpenCreatorRequestSchema.safeParse(await readJsonBody(req));
+      if (!parsed.success) badRequest(parsed.error.issues);
+      const { groupId, platform, contentType } = parsed.data;
+      // 手动发布安全模式：仅打开创作者发布页，不做任何上传/填充/点击。
+      const url = options.adapters[platform].publishUrl(contentType);
+      await options.pool.withProfileLock(groupId, platform, async () => {
+        const context = await options.pool.getContext(groupId, platform);
+        const page = await getPage(context);
+        await page.bringToFront().catch(() => {});
+        await page.goto(url, { waitUntil: 'domcontentloaded' });
+      });
+      sendJson(
+        res,
+        200,
+        OpenCreatorResponseSchema.parse({
+          groupId,
+          platform,
+          url,
+          message: '已打开创作者发布页（未自动上传或填充任何内容）。请在页面中手动粘贴文案、上传素材并自行发布。',
+        }),
+      );
       return;
     }
 

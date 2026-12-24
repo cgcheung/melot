@@ -11,6 +11,8 @@ import {
   DispatchStatusSchema,
   DraftSchema,
   MusicModeSchema,
+  OpenCreatorRequestSchema,
+  OpenCreatorResponseSchema,
   PlatformIdSchema,
   ContentTypeSchema,
   SaveDraftInputSchema,
@@ -118,7 +120,7 @@ describe('DraftSchema / SaveDraftInputSchema', () => {
 });
 
 describe('DispatchStatusSchema / DispatchRunSchema', () => {
-  it('覆盖全部七种分发状态', () => {
+  it('覆盖全部八种分发状态（含手动发布 manual_ready）', () => {
     const statuses = [
       'pending',
       'launching',
@@ -126,6 +128,7 @@ describe('DispatchStatusSchema / DispatchRunSchema', () => {
       'needs_captcha',
       'filling',
       'ready_for_manual_publish',
+      'manual_ready',
       'failed',
     ];
     for (const status of statuses) {
@@ -302,5 +305,38 @@ describe('DispatchPrepareResponseSchema 与账号关闭协议', () => {
     expect(AccountCloseResponseSchema.safeParse({ groupId: 'group-a', closed: -1 }).success).toBe(
       false,
     );
+  });
+
+  it('OpenCreatorRequest/Response 仅打开创作者页且校验参数', () => {
+    expect(
+      OpenCreatorRequestSchema.parse({
+        groupId: 'group-a',
+        platform: 'xiaohongshu',
+        contentType: 'video',
+      }),
+    ).toEqual({ groupId: 'group-a', platform: 'xiaohongshu', contentType: 'video' });
+    expect(
+      OpenCreatorRequestSchema.safeParse({
+        groupId: '../evil',
+        platform: 'xiaohongshu',
+        contentType: 'video',
+      }).success,
+    ).toBe(false);
+    expect(
+      OpenCreatorRequestSchema.safeParse({ groupId: 'group-a', platform: 'douyin' }).success,
+    ).toBe(false);
+    expect(
+      OpenCreatorResponseSchema.parse({
+        groupId: 'group-a',
+        platform: 'douyin',
+        url: 'https://example.test/douyin/publish',
+        message: '已打开创作者发布页（未填充任何内容）',
+      }),
+    ).toEqual({
+      groupId: 'group-a',
+      platform: 'douyin',
+      url: 'https://example.test/douyin/publish',
+      message: '已打开创作者发布页（未填充任何内容）',
+    });
   });
 });

@@ -13,6 +13,8 @@ use tauri::Manager;
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             // 一次性迁移旧 bundle identifier 对应的数据目录到新目录，避免升级后丢数据。
@@ -50,6 +52,7 @@ fn main() {
             commands::open_platform_login,
             commands::check_platform_status,
             commands::prepare_dispatch,
+            commands::start_manual_dispatch,
             commands::list_dispatch_runs
         ])
         .build(tauri::generate_context!())

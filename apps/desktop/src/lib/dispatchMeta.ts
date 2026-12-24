@@ -46,6 +46,12 @@ export const DISPATCH_STATUS_META: Record<DispatchStatus, DispatchStatusMeta> = 
     dotClass: 'bg-[#2F6B48]',
     textClass: 'text-neutral-600',
   },
+  manual_ready: {
+    label: '待手动粘贴发布',
+    shortLabel: '待粘贴',
+    dotClass: 'bg-[#2F6B48]',
+    textClass: 'text-neutral-600',
+  },
   failed: {
     label: '失败',
     shortLabel: '失败',

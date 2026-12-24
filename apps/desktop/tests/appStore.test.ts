@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   AccountGroup,
   DispatchRun,
@@ -18,14 +18,22 @@ vi.mock('@tauri-apps/api/core', () => ({
 vi.mock('@tauri-apps/plugin-dialog', () => ({
   open: vi.fn(async () => null),
 }));
+vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
+  writeText: vi.fn(async () => undefined),
+}));
+vi.mock('@tauri-apps/plugin-opener', () => ({
+  revealItemInDir: vi.fn(async () => undefined),
+}));
 
 import { invoke } from '@tauri-apps/api/core';
 import {
+  DISPATCH_MODE_STORAGE_KEY,
   draftToEditor,
   editorToDraftView,
   editorToInput,
   emptyEditor,
   initialData,
+  loadDispatchMode,
   loginKey,
   useAppStore,
 } from '../src/stores/appStore';
@@ -417,7 +425,7 @@ describe('草稿保存与分发触发', () => {
     expect(mockedInvoke).not.toHaveBeenCalled();
   });
 
-  it('准备发布：先自动保存草稿，再按勾选平台依次分发', async () => {
+  it('自动填充模式：先自动保存草稿，经风险确认后按勾选平台依次分发', async () => {
     const saved = makeDraft('d1', 'g1');
     const calls: string[] = [];
     mockInvoke({
@@ -437,9 +445,13 @@ describe('草稿保存与分发触发', () => {
       editor,
       dirty: true,
       dispatchTargets: ['xiaohongshu', 'douyin'],
+      dispatchMode: 'auto_fill',
     });
 
     await store().prepareAll();
+    expect(calls).toEqual([]);
+    expect(store().riskConfirmOpen).toBe(true);
+    await store().confirmAutoFillRisk();
     expect(calls).toEqual([
       'save_draft',
       'prepare_dispatch:xiaohongshu',
@@ -451,7 +463,7 @@ describe('草稿保存与分发触发', () => {
     expect(store().recentRuns).toHaveLength(1);
   });
 
-  it('单平台分发失败记录 failed 状态，不影响其余平台', async () => {
+  it('自动填充模式单平台分发失败记录 failed 状态，不影响其余平台', async () => {
     const saved = makeDraft('d1', 'g1');
     mockInvoke({
       save_draft: () => saved,
@@ -466,9 +478,11 @@ describe('草稿保存与分发触发', () => {
       selectedGroupId: 'g1',
       editor,
       dispatchTargets: ['xiaohongshu', 'douyin'],
+      dispatchMode: 'auto_fill',
     });
 
     await store().prepareAll();
+    await store().confirmAutoFillRisk();
     expect(store().lastRuns).toHaveLength(2);
     expect(store().lastRuns[0]?.status).toBe('failed');
     expect(store().lastRuns[0]?.message).toContain('选择器未命中');
@@ -481,6 +495,129 @@ describe('草稿保存与分发触发', () => {
     expect(store().dispatchTargets).toEqual(['douyin']);
     store().toggleTarget('xiaohongshu');
     expect(store().dispatchTargets).toEqual(['douyin', 'xiaohongshu']);
+  });
+});
+
+describe('手动发布安全模式与自动填充风险门槛', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('默认手动模式：复制各平台生效文案到剪贴板、绝不调用 prepareDispatch、记录 manual_ready', async () => {
+    const writeText = vi.fn(async (_text: string) => undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    // Node 测试环境用 window.localStorage 桩验证模式持久化
+
+    const saved = makeDraft('d1', 'g1', {
+      commonTitle: '通用标题',
+      commonBody: '通用正文',
+      commonTags: ['育儿', '日常'],
+      platformOverrides: {
+        xiaohongshu: {
+          title: '小红书专属标题',
+          body: '小红书正文',
+          tags: ['专属话题'],
+        },
+        douyin: { title: '抖音标题' },
+      },
+    });
+    const calls: string[] = [];
+    mockInvoke({
+      save_draft: () => {
+        calls.push('save_draft');
+        return saved;
+      },
+      start_manual_dispatch: (args) => {
+        calls.push(`start_manual_dispatch:${String(args['platform'])}`);
+        return makeRun(args['platform'] as PlatformId, 'manual_ready');
+      },
+      list_dispatch_runs: () => [makeRun('xiaohongshu', 'manual_ready')],
+    });
+    useAppStore.setState({
+      selectedGroupId: 'g1',
+      editor: draftToEditor(saved),
+      dirty: true,
+      dispatchTargets: ['xiaohongshu', 'douyin'],
+      dispatchMode: 'manual',
+    });
+
+    await store().prepareAll();
+
+    expect(mockedInvoke.mock.calls.some(([command]) => command === 'prepare_dispatch')).toBe(false);
+    expect(calls).toEqual([
+      'save_draft',
+      'start_manual_dispatch:xiaohongshu',
+      'start_manual_dispatch:douyin',
+    ]);
+    expect(writeText.mock.calls.map(([text]) => text)).toEqual([
+      '小红书专属标题\n\n小红书正文\n\n#专属话题',
+      '抖音标题\n\n通用正文\n\n#育儿 #日常',
+    ]);
+    expect(store().lastRuns).toHaveLength(2);
+    expect(store().lastRuns.every((run) => run.status === 'manual_ready')).toBe(true);
+    expect(store().dispatching).toBe(false);
+    expect(store().recentRuns).toHaveLength(1);
+  });
+
+  it('自动填充模式：未确认/取消风险确认均不发起 prepareDispatch，明确确认后才发起', async () => {
+    const saved = makeDraft('d1', 'g1');
+    const calls: string[] = [];
+    mockInvoke({
+      save_draft: () => {
+        calls.push('save_draft');
+        return saved;
+      },
+      prepare_dispatch: (args) => {
+        calls.push(`prepare_dispatch:${String(args['platform'])}`);
+        return makeRun(args['platform'] as PlatformId, 'ready_for_manual_publish');
+      },
+      list_dispatch_runs: () => [],
+    });
+    useAppStore.setState({
+      selectedGroupId: 'g1',
+      editor: { ...emptyEditor('g1'), mediaFiles: ['/m/1.png'] },
+      dirty: true,
+      dispatchTargets: ['xiaohongshu'],
+      dispatchMode: 'auto_fill',
+    });
+
+    await store().prepareAll();
+    expect(store().riskConfirmOpen).toBe(true);
+    expect(calls).toEqual([]);
+    expect(mockedInvoke).not.toHaveBeenCalled();
+
+    store().cancelAutoFillRisk();
+    expect(store().riskConfirmOpen).toBe(false);
+    expect(calls).toEqual([]);
+
+    await store().prepareAll();
+    expect(store().riskConfirmOpen).toBe(true);
+    await store().confirmAutoFillRisk();
+    expect(store().riskConfirmOpen).toBe(false);
+    expect(calls).toEqual(['save_draft', 'prepare_dispatch:xiaohongshu']);
+    expect(store().lastRuns[0]?.status).toBe('ready_for_manual_publish');
+  });
+
+  it('发布模式默认 manual 并持久化到 localStorage', () => {
+    const storage = new Map<string, string>();
+    const fakeStorage = {
+      getItem: vi.fn((key: string) => storage.get(key) ?? null),
+      setItem: vi.fn((key: string, value: string) => {
+        storage.set(key, value);
+      }),
+      removeItem: vi.fn(),
+      clear: vi.fn(),
+      key: vi.fn(),
+      length: 0,
+    };
+    vi.stubGlobal('window', { localStorage: fakeStorage });
+
+    expect(loadDispatchMode()).toBe('manual');
+    store().setDispatchMode('auto_fill');
+    expect(fakeStorage.setItem).toHaveBeenCalledWith(DISPATCH_MODE_STORAGE_KEY, 'auto_fill');
+    expect(loadDispatchMode()).toBe('auto_fill');
+    store().setDispatchMode('manual');
+    expect(loadDispatchMode()).toBe('manual');
   });
 });
 

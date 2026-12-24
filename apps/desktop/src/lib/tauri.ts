@@ -1,5 +1,7 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { open } from '@tauri-apps/plugin-dialog';
+import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import type {
   AccountGroup,
   AccountLoginResponse,
@@ -63,6 +65,12 @@ export const prepareDispatch = (
   platform: PlatformId,
 ): Promise<DispatchRun> => invoke<DispatchRun>('prepare_dispatch', { draftId, platform });
 
+/** 手动发布安全模式：仅打开创作者发布页并记录 manual_ready，不做任何 CDP 填充。 */
+export const startManualDispatch = (
+  draftId: string,
+  platform: PlatformId,
+): Promise<DispatchRun> => invoke<DispatchRun>('start_manual_dispatch', { draftId, platform });
+
 export const listDispatchRuns = (groupId?: string): Promise<DispatchRun[]> =>
   invoke<DispatchRun[]>('list_dispatch_runs', { groupId });
 
@@ -111,4 +119,35 @@ export function localAssetUrl(filePath: string): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * 写系统剪贴板：
+ * - Tauri 运行时走官方 clipboard-manager 插件（原生 arboard，不依赖 WebView 手势授权）；
+ * - 浏览器预览降级 navigator.clipboard，便于纯前端调试。
+ */
+export async function copyTextToClipboard(text: string): Promise<void> {
+  if (isTauriRuntime()) {
+    try {
+      await writeText(text);
+      return;
+    } catch (pluginError) {
+      if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return;
+      }
+      throw pluginError;
+    }
+  }
+  if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function') {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  throw new Error('当前环境不支持写入系统剪贴板，请在 Melot 桌面客户端中使用手动发布模式。');
+}
+
+/** 在系统文件管理器中揭示素材文件（Tauri opener 插件）；浏览器预览环境直接跳过。 */
+export async function revealAssetInDirectory(filePath: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await revealItemInDir(filePath);
 }
