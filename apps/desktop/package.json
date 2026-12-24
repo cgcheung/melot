@@ -1,6 +1,6 @@
 {
   "name": "@melot/desktop",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Melot desktop app: Tauri v2 shell, Rust core and React workbench UI.",
   "license": "Apache-2.0",
   "author": "cgcheung",

@@ -1,6 +1,6 @@
 {
   "name": "melot",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Local, private desktop app that fills in Xiaohongshu and Douyin creator pages and stops at the review screen — never clicks Publish.",
   "license": "Apache-2.0",
   "author": "cgcheung",
