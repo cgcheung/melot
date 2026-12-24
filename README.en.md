@@ -5,6 +5,17 @@
 Melot is a local, private desktop app that fills in your Xiaohongshu and Douyin creator pages for
 you — then hands the keyboard back so **you** press Publish.
 
+> ⚠️ **Read this — account-ban risk.** Melot fills the creator publish page via browser automation
+> (CDP). **Even though it never clicks Publish and you press it yourself, Xiaohongshu / Douyin /
+> WeChat Channels and similar platforms still treat automated filling/operation as AI-hosted or
+> non-human activity, which can lead to reach limits, feature bans, or a full account ban** (real
+> cases exist). "Stopping before Publish" prevents accidental posting — it does **not** hide the
+> automation from platform detection. Most platforms prohibit automation through unofficial
+> interfaces; the only compliant automation is a platform's own scheduled publishing or an
+> officially authorized open-platform API tool. To stay safe, use an offline draft + manual
+> copy-and-paste publishing flow instead of auto-filling the live publish page. See "Safety first"
+> and the Disclaimer below.
+
 ![Melot workbench](./docs/screenshots/workbench.webp)
 
 ## Features
@@ -120,6 +131,17 @@ Playwright (`playwright-core`) · Zod · Vitest · pnpm workspaces
 That is the core design choice, not a missing feature. Automating the final Publish click on third-party
 platforms risks account restrictions and removes your chance to review the account, cover, hashtags and
 required disclosures. Melot deliberately stops on the review screen so a human always makes the final call.
+
+**How do I reduce the risk of a ban?**
+First, be clear: **"stopping before Publish / never auto-clicking Publish" does not mean the platform
+can't detect the automation.** Platforms judge "using technical means for non-human creation/operation";
+CDP auto-filling the publish page can itself count as AI-hosting, even if you press Publish by hand. To
+stay safe: ① use Melot as an **offline draft / media manager** and paste + publish manually in the
+platform's official app/web; ② keep content genuinely original (real photos, your own designs, real
+experience) — no scraping, no bulk AI generation; ③ do all comments/DMs/group chat by hand, never
+scripted bulk interaction; ④ keep a natural posting cadence, sign in on a real device with a single
+account, no multi-instance/群控. The only compliant automation is a platform's own scheduled publishing
+or an officially authorized open-platform API tool.
 
 **A CAPTCHA / slider / risk-control page appeared.**
 Melot pauses and reports `needs_captcha`. Solve it yourself in the visible Chrome window; the run resumes
